@@ -1,11 +1,11 @@
-extends KinematicBody
+extends CharacterBody3D
 
 # Declare member variables here. Examples:
-puppet var slave_pos : Vector3 = Vector3()
-puppet var slave_dir : Vector3 = Vector3()
-puppet var slave_motion : Vector3 = Vector3()
+var slave_pos : Vector3 = Vector3()
+var slave_dir : Vector3 = Vector3()
+var slave_motion : Vector3 = Vector3()
 
-export var stunned = false
+@export var stunned = false
 
 var current_anim = ""
 var prev_bombing = false
@@ -14,22 +14,26 @@ var bomb_index = 0
 var gravity : Vector3 = Vector3.DOWN * 12.0
 var speed : float = 4.0
 
-var velocity : Vector3 = Vector3()
+@rpc("authority", "unreliable_ordered")
+func sync_motion(pos: Vector3, rot: Vector3, motion: Vector3):
+	slave_pos = pos
+	slave_dir = rot
+	slave_motion = motion
 
 
 # Use sync because it will be called everywhere
-sync func setup_bomb(bomb_name, pos, by_who):
-	var bomb = preload("res://scenes/bomb3d.tscn").instance()
+@rpc("authority", "call_local", "reliable") func setup_bomb(bomb_name: String, pos: Vector3):
+	var bomb = preload("res://scenes/bomb3d.tscn").instantiate()
 	bomb.set_name(bomb_name) # Ensure unique name for the bomb
-	bomb.set_translation(pos)
-	bomb.from_player = by_who
+	bomb.set_position(pos)
+	bomb.from_player = get_multiplayer_authority()
 	# No need to set network mode to bomb, will be owned by master by default
 	get_node("../..").add_child(bomb)
 
 
 # Called when the node enters the scene tree for the first time.
 func _ready():
-	slave_pos = self.get_translation()
+	slave_pos = self.get_position()
 	pass # Replace with function body.
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
@@ -38,11 +42,11 @@ func _physics_process(delta):
 	# This removes any latteral movements we dont want 
 	velocity = Vector3( 0.0, sink , 0.0 )
 	if is_on_floor():
-    	velocity += gravity * 0.1 * delta
+		velocity += gravity * 0.1 * delta
 	else:
-    	velocity += gravity * delta
+		velocity += gravity * delta
 	
-	if (is_network_master()):
+	if (is_multiplayer_authority()):
 		# get teh imput here  
 		
 		var bombing = Input.is_action_pressed("set_bomb")
@@ -66,19 +70,15 @@ func _physics_process(delta):
 			
 			
 		if (bombing and not prev_bombing):
-			var bomb_name = get_name() + str(bomb_index)
-			var bomb_pos = self.get_translation() 
-			#todo make this:
-			rpc("setup_bomb", bomb_name, bomb_pos, get_tree().get_network_unique_id())
+			var bomb_name = str(name, "_", bomb_index)
+			bomb_index += 1
+			setup_bomb.rpc(bomb_name, position)
 
 		prev_bombing = bombing
 		
-		rset("slave_motion", velocity)
-		#var mpos : Vector3 = self.get_translation() 
-		rset("slave_pos", self.get_translation()  )
-		rset("slave_dir" , self.get_rotation() )
+		sync_motion.rpc(position, rotation, velocity)
 	else:
-		self.set_translation(slave_pos)
+		self.set_position(slave_pos)
 		self.set_rotation(slave_dir)
 		velocity = slave_motion
 
@@ -104,24 +104,22 @@ func _physics_process(delta):
 			get_node("AnimationPlayer").stop()
 		print(current_anim)
 		
-	velocity = move_and_slide( velocity , Vector3.UP)
-	if (not is_network_master() ):
-		slave_pos = self.get_translation() # To avoid jitter
+	set_up_direction(Vector3.UP)
+	move_and_slide()
+	if (not is_multiplayer_authority() ):
+		slave_pos = self.get_position() # To avoid jitter
 #
-	var pos = get_translation()
-	var cam = get_tree().get_root().get_camera()
+	var pos = get_position()
+	var cam = get_tree().get_root().get_camera_3d()
 	var screenpos = cam.unproject_position(pos)
 	get_node("PlayerName").set_position(Vector2(screenpos.x , screenpos.y ) )
 
 func set_player_name(new_name):
 	get_node("PlayerName/label").set_text(new_name)
 	
-puppet func stun():
-	stunned = true
-
-master func exploded(by_who):
-	if (stunned):
+@rpc("any_peer", "call_local", "reliable")
+func exploded(by_who):
+	if multiplayer.get_remote_sender_id() != 1 or stunned:
 		return
-	print("stunned by: "+ str(by_who) )
-	rpc("stun") # Stun slaves
-	stun() # Stun master - could use sync to do both at once
+	stunned = true
+	print("stunned by: ", by_who)

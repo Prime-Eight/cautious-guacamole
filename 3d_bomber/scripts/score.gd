@@ -15,7 +15,7 @@ func _process(delta):
 		get_node("../winner").set_text("THE WINNER IS:\n" + winner_name)
 		get_node("../winner").show()
 
-sync func increase_score(for_who):
+func increase_score(for_who):
 	assert(for_who in player_labels)
 	var pl = player_labels[for_who]
 	pl.score += 1
@@ -23,13 +23,12 @@ sync func increase_score(for_who):
 
 func add_player(id, new_player_name):
 	var l = Label.new()
-	l.set_align(Label.ALIGN_CENTER)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.set_text(new_player_name + "\n" + "0")
 	l.set_h_size_flags(SIZE_EXPAND_FILL)
-	var font = DynamicFont.new()
-	font.set_size(18)
-	font.set_font_data(preload("res://montserrat.otf"))
-	l.add_font_override("font", font)
+	var font = preload("res://montserrat.otf")
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_font_override("font", font)
 	add_child(l)
 
 	player_labels[id] = { name = new_player_name, label = l, score = 0 }
