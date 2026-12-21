@@ -1,4 +1,4 @@
-extends Spatial
+extends Node3D
 
 # Declare member variables here. Examples:
 var in_area = []
@@ -37,12 +37,12 @@ func done():
 #
 # Called from the animation
 func explode():
-	if (not is_network_master()):
+	if (not is_multiplayer_authority()):
 		# But will call explosion only on master
 		return
 	for p in in_area:
-		if (p.has_method("exploded")):
-			p.rpc("exploded", from_player) # Exploded has a master keyword, so it will only be received by the master
+		if is_instance_valid(p) and (p.has_method("exploded")):
+			p.rpc("exploded", from_player)
 
 
 

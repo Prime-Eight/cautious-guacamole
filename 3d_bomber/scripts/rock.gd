@@ -1,11 +1,5 @@
-extends StaticBody
+extends StaticBody3D
 
-# Sent to everyone else
-puppet func do_explosion():
-	get_node("anim").play("explode")
-
-# Received by owner of the rock
-master func exploded(by_who):
-	rpc("do_explosion") # Re-sent to slave rocks
-	get_node("../../score").rpc("increase_score", by_who)
-	do_explosion()
+@rpc("authority", "call_local", "reliable") func exploded(by_who):
+	get_node("../../score").increase_score(by_who)
+	$anim.play("explode")

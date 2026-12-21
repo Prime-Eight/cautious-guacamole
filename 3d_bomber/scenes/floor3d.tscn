@@ -4,16 +4,16 @@
 
 [sub_resource type="PlaneMesh" id=1]
 
-[sub_resource type="BoxShape" id=2]
+[sub_resource type="BoxShape3D" id=2]
 extents = Vector3( 25, 0.1, 25 )
 
-[node name="floor" type="StaticBody"]
+[node name="floor" type="StaticBody3D"]
 
-[node name="MeshInstance" type="MeshInstance" parent="."]
-transform = Transform( 11, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0 )
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+transform = Transform3D( 11, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0 )
 mesh = SubResource( 1 )
-material/0 = ExtResource( 1 )
+surface_material_override/0 = ExtResource( 1 )
 
-[node name="CollisionShape" type="CollisionShape" parent="."]
-transform = Transform( 1, 0, 5.96046e-008, 0, 1, 0, 5.96046e-008, 0, 1, 0, -0.1, 0 )
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D( 1, 0, 5.96046e-008, 0, 1, 0, 5.96046e-008, 0, 1, 0, -0.1, 0 )
 shape = SubResource( 2 )

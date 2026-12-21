@@ -27,9 +27,9 @@ func _player_connected(id):
 
 # Callback from SceneTree
 func _player_disconnected(id):
-	if (get_tree().is_network_server()):
+	if (multiplayer.is_server()):
 		if (has_node("/root/level_3d")): # Game is in progress
-			emit_signal("game_error", "Player " + players[id] + " disconnected")
+			emit_signal("game_error", "Player " + players.get(id, "Guest") + " disconnected")
 			end_game()
 		else: # Game is not in progress
 			# If we are the server, send to the new dude all the already registered players
@@ -41,7 +41,7 @@ func _player_disconnected(id):
 # Callback from SceneTree, only for clients (not server)
 func _connected_ok():
 	# Registration of a client beings here, tell everyone that we are here
-	rpc("register_player", get_tree().get_network_unique_id(), player_name)
+	rpc_id(1, "register_player", multiplayer.get_unique_id(), player_name)
 	emit_signal("connection_succeeded")
 
 # Callback from SceneTree, only for clients (not server)
@@ -51,29 +51,35 @@ func _server_disconnected():
 
 # Callback from SceneTree, only for clients (not server)
 func _connected_fail():
-	get_tree().set_network_peer(null) # Remove peer
+	multiplayer.set_multiplayer_peer(null) # Remove peer
 	emit_signal("connection_failed")
 
 # Lobby management functions
 
-remote func register_player(id, new_player_name):
-	if (get_tree().is_network_server()):
+@rpc("any_peer", "reliable") func register_player(id, new_player_name):
+	var sender := multiplayer.get_remote_sender_id()
+	if multiplayer.is_server():
+		if id != sender or players.has(id):
+			return
 		# If we are the server, let everyone know about the new player
 		rpc_id(id, "register_player", 1, player_name) # Send myself to new dude
 		for p_id in players: # Then, for each remote player
 			rpc_id(id, "register_player", p_id, players[p_id]) # Send player to new dude
 			rpc_id(p_id, "register_player", id, new_player_name) # Send new dude to player
 
+	elif sender != 1:
+		return
+
 	players[id] = new_player_name
 	emit_signal("player_list_changed")
 
-remote func unregister_player(id):
+@rpc("authority", "reliable") func unregister_player(id):
 	players.erase(id)
 	emit_signal("player_list_changed")
 
-remote func pre_start_game(spawn_points):
+@rpc("authority", "reliable") func pre_start_game(spawn_points):
 	# Change scene
-	var level_3d = load("res://scenes/level_3d.tscn").instance()
+	var level_3d = load("res://scenes/level_3d.tscn").instantiate()
 	get_tree().get_root().add_child(level_3d)
 
 	get_tree().get_root().get_node("lobby").hide()
@@ -81,14 +87,14 @@ remote func pre_start_game(spawn_points):
 	var player_scene = load("res://scenes/Player3d.tscn")
 
 	for p_id in spawn_points:
-		var spawn_pos = level_3d.get_node("spawn_points/" + str(spawn_points[p_id])).get_translation()
-		var player = player_scene.instance()
+		var spawn_pos = level_3d.get_node("spawn_points/" + str(spawn_points[p_id])).get_position()
+		var player = player_scene.instantiate()
 
 		player.set_name(str(p_id)) # Use unique ID as node name
-		player.set_translation(spawn_pos)
-		player.set_network_master(p_id) #set unique id as master
+		player.set_position(spawn_pos)
+		player.set_multiplayer_authority(p_id) #set unique id as master
 
-		if (p_id == get_tree().get_network_unique_id()):
+		if (p_id == multiplayer.get_unique_id()):
 			# If node for this peer id, set name
 			player.set_player_name(player_name)
 		else:
@@ -98,23 +104,24 @@ remote func pre_start_game(spawn_points):
 		level_3d.get_node("players").add_child(player)
 
 	# Set up score
-	level_3d.get_node("score").add_player(get_tree().get_network_unique_id(), player_name)
+	level_3d.get_node("score").add_player(multiplayer.get_unique_id(), player_name)
 	for pn in players:
 		level_3d.get_node("score").add_player(pn, players[pn])
 
-	if (not get_tree().is_network_server()):
+	if (not multiplayer.is_server()):
 		# Tell server we are ready to start
-		rpc_id(1, "ready_to_start", get_tree().get_network_unique_id())
+		rpc_id(1, "ready_to_start", multiplayer.get_unique_id())
 	elif players.size() == 0:
 		post_start_game()
 
-remote func post_start_game():
+@rpc("authority", "reliable") func post_start_game():
 	get_tree().set_pause(false) # Unpause and unleash the game!
 
 var players_ready = []
 
-remote func ready_to_start(id):
-	assert(get_tree().is_network_server())
+@rpc("any_peer", "reliable") func ready_to_start(id):
+	if not multiplayer.is_server() or id != multiplayer.get_remote_sender_id():
+		return
 
 	if (not id in players_ready):
 		players_ready.append(id)
@@ -127,16 +134,20 @@ remote func ready_to_start(id):
 func host_game(port, new_player_name):
 	player_name = new_player_name
 	DEFAULT_PORT = port
-	var host = NetworkedMultiplayerENet.new()
-	host.create_server(DEFAULT_PORT, MAX_PEERS)
-	get_tree().set_network_peer(host)
+	var host = ENetMultiplayerPeer.new()
+	if host.create_server(DEFAULT_PORT, MAX_PEERS) != OK:
+		game_error.emit("Could not host a game on this port.")
+		return
+	multiplayer.set_multiplayer_peer(host)
 
 func join_game(port, ip, new_player_name):
 	player_name = new_player_name
 	DEFAULT_PORT = port
-	var host = NetworkedMultiplayerENet.new()
-	host.create_client(ip, DEFAULT_PORT)
-	get_tree().set_network_peer(host)
+	var host = ENetMultiplayerPeer.new()
+	if host.create_client(ip, DEFAULT_PORT) != OK:
+		connection_failed.emit()
+		return
+	multiplayer.set_multiplayer_peer(host)
 
 func get_player_list():
 	return players.values()
@@ -145,7 +156,7 @@ func get_player_name():
 	return player_name
 
 func begin_game():
-	assert(get_tree().is_network_server())
+	assert(multiplayer.is_server())
 
 	# Create a dictionary with peer id and respective spawn points, could be improved by randomizing
 	var spawn_points = {}
@@ -167,11 +178,12 @@ func end_game():
 
 	emit_signal("game_ended")
 	players.clear()
-	get_tree().set_network_peer(null) # End networking
+	players_ready.clear()
+	multiplayer.set_multiplayer_peer(null) # End networking
 
 func _ready():
-	get_tree().connect("network_peer_connected", self, "_player_connected")
-	get_tree().connect("network_peer_disconnected", self,"_player_disconnected")
-	get_tree().connect("connected_to_server", self, "_connected_ok")
-	get_tree().connect("connection_failed", self, "_connected_fail")
-	get_tree().connect("server_disconnected", self, "_server_disconnected")
+	multiplayer.connect("peer_connected", Callable(self, "_player_connected"))
+	multiplayer.connect("peer_disconnected", Callable(self, "_player_disconnected"))
+	multiplayer.connect("connected_to_server", Callable(self, "_connected_ok"))
+	multiplayer.connect("connection_failed", Callable(self, "_connected_fail"))
+	multiplayer.connect("server_disconnected", Callable(self, "_server_disconnected"))
